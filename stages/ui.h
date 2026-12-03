@@ -72,6 +72,8 @@ class Ui {
   void OnSwitchPressed(const stmlib::Event& e);
   void OnSwitchReleased(const stmlib::Event& e);
    
+  void PollOuroborosToggle();
+  bool switch_pressed(int i) const;
   void UpdateLEDs();
   uint8_t FadePattern(uint8_t shift, uint8_t phase) const;
 
@@ -80,6 +82,11 @@ class Ui {
   
   int slider_led_counter_[kNumLEDs];
   int press_time_[kNumSwitches];
+
+  // AJH: long press to toggle harmonic oscillator (ouroboros) mode.
+  int32_t ouroboros_toggle_press_time_;
+  bool ouroboros_toggle_switch_consumed_;
+  uint8_t saved_segment_configuration_[kNumSwitches];
 
   Settings* settings_;
   ChainState* chain_state_;

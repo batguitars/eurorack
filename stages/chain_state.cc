@@ -77,6 +77,7 @@ void ChainState::Init(SerialLink* left, SerialLink* right) {
   
   discovering_neighbors_ = true;
   ouroboros_ = false;
+  forced_ouroboros_ = false;
   counter_ = 0;
   num_internal_bindings_ = 0;
   num_bindings_ = 0;

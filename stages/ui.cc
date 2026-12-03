@@ -37,6 +37,11 @@ using namespace stmlib;
 
 const int32_t kLongPressDuration = 1000;
 
+// AJH: holding this button for this long (ms) on a standalone module toggles
+// the harmonic oscillator (ouroboros) mode. Button 0 is the leftmost one.
+const int kOuroborosToggleSwitch = 0;
+const int32_t kOuroborosTogglePressDuration = 5000;
+
 namespace stages {
 
 /* static */
@@ -55,6 +60,8 @@ void Ui::Init(Settings* settings, ChainState* chain_state) {
   
   system_clock.Init();
   fill(&press_time_[0], &press_time_[kNumSwitches], 0);
+  ouroboros_toggle_press_time_ = 0;
+  ouroboros_toggle_switch_consumed_ = false;
   
   settings_ = settings;
   mode_ = UI_MODE_NORMAL;
@@ -78,6 +85,12 @@ void Ui::Poll() {
   UpdateLEDs();
   
   switches_.Debounce();
+
+  if (mode_ == UI_MODE_NORMAL) {
+    PollOuroborosToggle();
+    chain_state_->set_forced_ouroboros(
+        settings_->state().ouroboros_mode == 1 && chain_state_->standalone());
+  }
   
   if (chain_state_->ouroboros()) {
     State* s = settings_->mutable_state();
@@ -86,7 +99,7 @@ void Ui::Poll() {
       s->segment_configuration[i] = \
           (s->segment_configuration[i] & 0x4) | \
           ((s->segment_configuration[i] & 0x3) % 3);
-      if (switches_.pressed(i)) {
+      if (switch_pressed(i)) {
         if (press_time_[i] != -1) {
           ++press_time_[i];
         }
@@ -110,11 +123,51 @@ void Ui::Poll() {
   } else {
     ChainState::ChannelBitmask pressed = 0;
     for (int i = 0; i < kNumSwitches; ++i) {
-      if (switches_.pressed(i)) {
+      if (switch_pressed(i)) {
         pressed |= 1 << i;
       }
     }
     chain_state_->set_local_switch_pressed(pressed);
+  }
+}
+
+// AJH: once the toggle has fired, the button is hidden from the rest of the
+// UI until it is released, so that the release (or keeping it held) does not
+// also change a segment.
+bool Ui::switch_pressed(int i) const {
+  if (i == kOuroborosToggleSwitch && ouroboros_toggle_switch_consumed_) {
+    return false;
+  }
+  return switches_.pressed(i);
+}
+
+void Ui::PollOuroborosToggle() {
+  if (!switches_.pressed(kOuroborosToggleSwitch)) {
+    ouroboros_toggle_press_time_ = 0;
+    ouroboros_toggle_switch_consumed_ = false;
+    return;
+  }
+  if (ouroboros_toggle_switch_consumed_ || !chain_state_->standalone()) {
+    return;
+  }
+  State* s = settings_->mutable_state();
+  if (ouroboros_toggle_press_time_ == 0) {
+    // Holding the button also triggers the normal long press actions (loop
+    // after about 1s, alternate segment type after 3s). Remember the segment
+    // settings now, so that they can be put back when the toggle fires.
+    copy(
+        &s->segment_configuration[0],
+        &s->segment_configuration[kNumSwitches],
+        &saved_segment_configuration_[0]);
+  }
+  if (++ouroboros_toggle_press_time_ >= kOuroborosTogglePressDuration) {
+    copy(
+        &saved_segment_configuration_[0],
+        &saved_segment_configuration_[kNumSwitches],
+        &s->segment_configuration[0]);
+    s->ouroboros_mode = s->ouroboros_mode == 1 ? 0 : 1;
+    settings_->SaveState();
+    ouroboros_toggle_switch_consumed_ = true;
   }
 }
 
@@ -171,7 +224,13 @@ void Ui::UpdateLEDs() {
       uint8_t loop_status = chain_state_->loop_status(i);
 
       // Do not display alternating LEDs in ouroboros mode.
-      if (chain_state_->ouroboros() && (configuration & 0x4)) loop_status = 3;
+      // AJH: in ouroboros mode, ChainState::Configure() no longer runs, so
+      // loop_status_ is stale (e.g. button 0's 1s long press during the
+      // 5s toggle hold left channel 0 at LOOP_STATUS_SELF). Derive the LED
+      // state purely from the waveform (loop) bit instead.
+      if (chain_state_->ouroboros()) {
+        loop_status = (configuration & 0x4) ? 3 : 0;
+      }
       
       // Brightness is determined by loop_status.
       int brightness = fade_patterns[loop_status];

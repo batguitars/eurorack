@@ -59,6 +59,7 @@ bool Settings::Init() {
       0);
   
   state_.color_blind = 0;
+  state_.ouroboros_mode = 0;
   
   bool success = chunk_storage_.Init(&persistent_data_, &state_);
   
@@ -76,6 +77,10 @@ bool Settings::Init() {
       uint8_t loop_bit = state_.segment_configuration[i] & 0x4;
       CONSTRAIN(type_bits, 0, 3);
       state_.segment_configuration[i] = type_bits | loop_bit;
+    }
+    // This byte was unused padding in older firmware: accept only 0 or 1.
+    if (state_.ouroboros_mode != 1) {
+      state_.ouroboros_mode = 0;
     }
   }
 

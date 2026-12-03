@@ -62,7 +62,17 @@ class ChainState {
   inline size_t size() const { return size_; }
   
   inline bool discovering_neighbors() const { return discovering_neighbors_; }
-  inline bool ouroboros() const { return ouroboros_; }
+  inline bool ouroboros() const { return ouroboros_ || forced_ouroboros_; }
+
+  // AJH: harmonic oscillator (ouroboros) mode can also be switched on from
+  // the front panel, but only on a module that is on its own (no chain, and
+  // not already in ouroboros mode through a looped cable).
+  inline bool standalone() const {
+    return !discovering_neighbors_ && !ouroboros_ && size_ == 1;
+  }
+  inline void set_forced_ouroboros(bool forced) {
+    forced_ouroboros_ = forced;
+  }
   
   // Internally, we only store a loop bit for each channel - but the UI needs
   // to know more than that. It needs to know whether a channel with a loop bit
@@ -251,6 +261,7 @@ class ChainState {
   
   bool discovering_neighbors_;
   bool ouroboros_;
+  bool forced_ouroboros_;
   uint32_t counter_;
   
   Packet left_tx_packet_;
